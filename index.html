@@ -83,10 +83,10 @@
         <div class="flex items-center justify-between mb-3">
           <div>
             <h3 id="selectedDateLabel" class="text-sm font-bold text-white">날짜를 선택하세요</h3>
-            <p class="text-[11px] text-gray-400 mt-0.5">여러 시간을 탭해 한 번에 예약할 수 있습니다 (09:00~23:00)</p>
+            <p class="text-[11px] text-gray-400 mt-0.5">24시간 / 30분 단위 · 1회 최대 3시간(6칸) 선택 가능</p>
           </div>
         </div>
-        <div id="timeGrid" class="grid grid-cols-2 gap-2"></div>
+        <div id="timeGrid" class="grid grid-cols-2 gap-2 max-h-96 overflow-y-auto pr-1"></div>
       </div>
 
       <!-- 예약 입력 폼 -->
@@ -95,7 +95,7 @@
         <p id="selectedSummary" class="text-xs text-gray-300 bg-[#1c1c22] rounded-lg px-3 py-2 mb-3"></p>
         <div class="space-y-2.5">
           <div>
-            <label class="block text-xs text-gray-400 mb-1">이름 / 닉네임 *</label>
+            <label class="block text-xs text-gray-400 mb-1">이름 *</label>
             <input id="inputName" type="text" placeholder="예: 김서현" class="w-full rounded-xl bg-[#0e0e11] border border-[#2e2e38] px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#d4af37]" />
           </div>
           <div>
@@ -103,8 +103,8 @@
             <input id="inputPurpose" type="text" placeholder="예: 밴드 합주 / 개인 연습" class="w-full rounded-xl bg-[#0e0e11] border border-[#2e2e38] px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#d4af37]" />
           </div>
           <div>
-            <label class="block text-xs text-gray-400 mb-1">취소용 비밀번호 (선택, 4자리)</label>
-            <input id="inputPin" type="text" maxlength="4" placeholder="본인 취소 확인용 (예: 1234)" class="w-full rounded-xl bg-[#0e0e11] border border-[#2e2e38] px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#d4af37]" />
+            <label class="block text-xs text-gray-400 mb-1">취소용 비밀번호 (필수, 4자리) *</label>
+            <input id="inputPin" type="text" maxlength="4" inputmode="numeric" placeholder="본인 취소 확인용 숫자 4자리 (예: 1234)" class="w-full rounded-xl bg-[#0e0e11] border border-[#2e2e38] px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#d4af37]" />
           </div>
           <button id="submitBtn" class="w-full py-3 rounded-xl font-bold text-sm text-black gold-gradient active:scale-[0.99] transition mt-1">
             예약 확정하기
@@ -141,18 +141,23 @@
       appId: "1:1061794630453:web:dd90f9f1a54d6cac52da7c"
     };
 
+    // ★ 모임장 마스터 비밀번호 (원하는 숫자로 변경해서 사용하세요)
+    const ADMIN_PIN = "1458";
+
     const app = initializeApp(firebaseConfig);
     const db = getFirestore(app);
     const bookingsRef = collection(db, "bookings");
 
-    // 상태 관리
-    const HOURS = Array.from({ length: 14 }, (_, i) => i + 9); // 09:00 ~ 22:00 (1시간 단위, 23:00 종료)
+    // 24시간, 30분 단위 슬롯 (0 ~ 47, 각 값은 30분 인덱스)
+    const SLOTS = Array.from({ length: 48 }, (_, i) => i);
+    const MAX_SLOTS = 6; // 최대 3시간 (30분 × 6칸)
+
     const today = new Date();
     let currentYear = today.getFullYear();
     let currentMonth = today.getMonth();
     let selectedDate = formatDate(today);
-    let selectedHours = [];
-    let allBookings = []; // { id: "YYYY-MM-DD_HH", date, hour, name, purpose, pin, createdAt }
+    let selectedSlots = [];
+    let allBookings = [];
 
     // DOM 참조
     const connStatus = document.getElementById("connStatus");
@@ -181,10 +186,21 @@
       return `${y}-${m}-${day}`;
     }
 
-    function formatHourRange(h) {
-      const s = String(h).padStart(2, "0");
-      const e = String(h + 1).padStart(2, "0");
-      return `${s}:00 ~ ${e}:00`;
+    function slotToTime(idx) {
+      const totalMin = idx * 30;
+      const h = String(Math.floor(totalMin / 60)).padStart(2, "0");
+      const m = String(totalMin % 60).padStart(2, "0");
+      return `${h}:${m}`;
+    }
+
+    function formatSlotRange(idx) {
+      return `${slotToTime(idx)} ~ ${slotToTime(idx + 1)}`;
+    }
+
+    function getSlotKey(b) {
+      if (b.slot !== undefined) return Number(b.slot);
+      if (b.hour !== undefined) return Number(b.hour) * 2; // 기존 60분 단위 데이터 호환
+      return 0;
     }
 
     function escapeHtml(str) {
@@ -267,7 +283,7 @@
         }`;
         btn.addEventListener("click", () => {
           selectedDate = dateStr;
-          selectedHours = [];
+          selectedSlots = [];
           renderCalendar();
           renderTimeSlots();
         });
@@ -282,39 +298,43 @@
 
       const dayMap = {};
       allBookings.filter((b) => b.date === selectedDate).forEach((b) => {
-        dayMap[b.hour] = b;
+        dayMap[getSlotKey(b)] = b;
       });
 
-      HOURS.forEach((h) => {
-        const booked = dayMap[h];
-        const isSelected = selectedHours.includes(h);
+      SLOTS.forEach((s) => {
+        const booked = dayMap[s];
+        const isSelected = selectedSlots.includes(s);
         const btn = document.createElement("button");
 
         if (booked) {
-          btn.className = "slot-booked rounded-xl px-3 py-2.5 text-left cursor-not-allowed";
+          btn.className = "slot-booked rounded-xl px-3 py-2 text-left cursor-not-allowed";
           btn.disabled = true;
           btn.innerHTML = `
             <div class="flex items-center justify-between">
-              <span class="text-xs font-semibold line-through">${formatHourRange(h)}</span>
+              <span class="text-xs font-semibold line-through">${formatSlotRange(s)}</span>
               <span class="text-[10px] px-1.5 py-0.5 rounded bg-[#222228] text-gray-400">마감</span>
             </div>
-            <div class="text-[11px] text-gray-400 mt-1 truncate">${escapeHtml(booked.name)} · ${escapeHtml(booked.purpose)}</div>
+            <div class="text-[11px] text-gray-400 mt-0.5 truncate">${escapeHtml(booked.name)} · ${escapeHtml(booked.purpose)}</div>
           `;
         } else {
-          btn.className = `${isSelected ? "slot-selected" : "slot-available"} rounded-xl px-3 py-2.5 text-left transition active:scale-[0.98]`;
+          btn.className = `${isSelected ? "slot-selected" : "slot-available"} rounded-xl px-3 py-2 text-left transition active:scale-[0.98]`;
           btn.innerHTML = `
             <div class="flex items-center justify-between">
-              <span class="text-xs font-semibold">${formatHourRange(h)}</span>
+              <span class="text-xs font-semibold">${formatSlotRange(s)}</span>
               <span class="text-[10px] ${isSelected ? "text-[#f3d673]" : "text-emerald-400"}">${isSelected ? "선택됨" : "가능"}</span>
             </div>
-            <div class="text-[11px] opacity-60 mt-1">${isSelected ? "다시 탭해 해제" : "예약 가능"}</div>
+            <div class="text-[11px] opacity-60 mt-0.5">${isSelected ? "다시 탭해 해제" : "예약 가능"}</div>
           `;
           btn.addEventListener("click", () => {
-            if (selectedHours.includes(h)) {
-              selectedHours = selectedHours.filter((x) => x !== h);
+            if (selectedSlots.includes(s)) {
+              selectedSlots = selectedSlots.filter((x) => x !== s);
             } else {
-              selectedHours.push(h);
-              selectedHours.sort((a, b) => a - b);
+              if (selectedSlots.length >= MAX_SLOTS) {
+                alert("1회 예약 시 최대 3시간(30분 단위 6칸)까지만 선택할 수 있습니다.");
+                return;
+              }
+              selectedSlots.push(s);
+              selectedSlots.sort((a, b) => a - b);
             }
             renderTimeSlots();
           });
@@ -322,27 +342,36 @@
         timeGrid.appendChild(btn);
       });
 
-      if (selectedHours.length > 0) {
+      if (selectedSlots.length > 0) {
         bookingForm.classList.remove("hidden");
-        const labels = selectedHours.map((h) => `${String(h).padStart(2, "0")}:00`).join(", ");
-        selectedSummary.textContent = `${selectedDate} · ${labels} (총 ${selectedHours.length}시간)`;
+        const labels = selectedSlots.map((s) => slotToTime(s)).join(", ");
+        const totalHours = (selectedSlots.length * 0.5).toFixed(1).replace(/\.0$/, "");
+        selectedSummary.textContent = `${selectedDate} · ${labels} (총 ${totalHours}시간)`;
       } else {
         bookingForm.classList.add("hidden");
       }
     }
 
-    // 예약 저장 (중복 방지 트랜잭션)
+    // 예약 저장 (중복 방지 트랜잭션 + 필수 비밀번호 + 최대 3시간 검증)
     submitBtn.addEventListener("click", async () => {
       const name = inputName.value.trim();
       const purpose = inputPurpose.value.trim();
       const pin = inputPin.value.trim();
 
       if (!name || !purpose) {
-        alert("이름(닉네임)과 사용 목적을 입력해 주세요.");
+        alert("이름과 사용 목적을 입력해 주세요.");
         return;
       }
-      if (selectedHours.length === 0) {
+      if (!/^\d{4}$/.test(pin)) {
+        alert("취소 권한 확인을 위해 숫자 4자리 비밀번호를 필수로 입력해 주세요.");
+        return;
+      }
+      if (selectedSlots.length === 0) {
         alert("예약할 시간을 선택해 주세요.");
+        return;
+      }
+      if (selectedSlots.length > MAX_SLOTS) {
+        alert("1회 예약 시 최대 3시간까지만 예약할 수 있습니다.");
         return;
       }
 
@@ -351,16 +380,16 @@
 
       try {
         await runTransaction(db, async (transaction) => {
-          const refs = selectedHours.map((h) => doc(db, "bookings", `${selectedDate}_${String(h).padStart(2, "0")}`));
+          const refs = selectedSlots.map((s) => doc(db, "bookings", `${selectedDate}_S${String(s).padStart(2, "0")}`));
           const snaps = await Promise.all(refs.map((r) => transaction.get(r)));
           const conflict = snaps.findIndex((s) => s.exists());
           if (conflict !== -1) {
-            throw new Error(`이미 예약된 시간이 포함되어 있습니다 (${selectedHours[conflict]}:00).`);
+            throw new Error(`이미 예약된 시간이 포함되어 있습니다 (${slotToTime(selectedSlots[conflict])}).`);
           }
-          selectedHours.forEach((h, i) => {
+          selectedSlots.forEach((s, i) => {
             transaction.set(refs[i], {
               date: selectedDate,
-              hour: h,
+              slot: s,
               name,
               purpose,
               pin,
@@ -370,7 +399,7 @@
         });
 
         alert("예약이 완료되었습니다!");
-        selectedHours = [];
+        selectedSlots = [];
         inputPurpose.value = "";
         inputPin.value = "";
         renderTimeSlots();
@@ -387,7 +416,10 @@
       const todayStr = formatDate(today);
       const upcoming = allBookings
         .filter((b) => b.date >= todayStr)
-        .sort((a, b) => (a.date + a.hour).localeCompare(b.date + b.hour));
+        .sort((a, b) => {
+          if (a.date !== b.date) return a.date.localeCompare(b.date);
+          return getSlotKey(a) - getSlotKey(b);
+        });
 
       listCount.textContent = `총 ${upcoming.length}건`;
       bookingList.innerHTML = "";
@@ -398,27 +430,25 @@
       }
 
       upcoming.forEach((b) => {
+        const s = getSlotKey(b);
         const card = document.createElement("div");
         card.className = "rounded-xl bg-[#1c1c22] border border-[#2e2e38] p-3 flex items-center justify-between gap-2";
         card.innerHTML = `
           <div class="min-w-0">
-            <div class="text-xs font-bold text-[#d4af37]">${b.date} · ${formatHourRange(b.hour)}</div>
+            <div class="text-xs font-bold text-[#d4af37]">${b.date} · ${formatSlotRange(s)}</div>
             <div class="text-sm text-white font-medium mt-0.5 truncate">${escapeHtml(b.name)} <span class="text-gray-400 font-normal">· ${escapeHtml(b.purpose)}</span></div>
           </div>
           <button class="shrink-0 text-[11px] px-2.5 py-1.5 rounded-lg bg-[#2a1a1a] text-red-400 border border-[#4a2626] active:scale-95">취소</button>
         `;
         card.querySelector("button").addEventListener("click", async () => {
-          if (b.pin) {
-            const input = prompt("취소 비밀번호(4자리)를 입력해 주세요:");
-            if (input === null) return;
-            if (input !== b.pin) {
-              alert("비밀번호가 일치하지 않습니다.");
-              return;
-            }
-          } else {
-            if (!confirm(`${b.date} ${formatHourRange(b.hour)} 예약을 취소하시겠습니까?`)) return;
+          const input = prompt("예약자 본인 비밀번호(4자리) 또는 모임장 비밀번호를 입력해 주세요:");
+          if (input === null) return;
+          if (input !== ADMIN_PIN && input !== b.pin) {
+            alert("비밀번호가 일치하지 않습니다. 모임장 또는 해당 시간 예약자만 취소할 수 있습니다.");
+            return;
           }
           await deleteDoc(doc(db, "bookings", b.id));
+          alert("예약이 취소되었습니다.");
         });
         bookingList.appendChild(card);
       });
