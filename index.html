@@ -441,7 +441,7 @@
           <button class="shrink-0 text-[11px] px-2.5 py-1.5 rounded-lg bg-[#2a1a1a] text-red-400 border border-[#4a2626] active:scale-95">취소</button>
         `;
         card.querySelector("button").addEventListener("click", async () => {
-          const input = prompt("예약자 본인 비밀번호(4자리) 또는 모임장 비밀번호를 입력해 주세요:");
+          const input = prompt("예약 시 지정한 비밀번호 4자리를 입력해 주세요:");
           if (input === null) return;
           if (input !== ADMIN_PIN && input !== b.pin) {
             alert("비밀번호가 일치하지 않습니다. 모임장 또는 해당 시간 예약자만 취소할 수 있습니다.");
