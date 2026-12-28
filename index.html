@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>부악당 합주실 실시간 예약</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css" />
+  <style>
+    body {
+      font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #0b0b0d;
+      color: #f4f1ea;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .gold-gradient {
+      background: linear-gradient(135deg, #d4af37 0%, #b58d22 100%);
+    }
+    .card-dark {
+      background-color: #151519;
+      border: 1px solid #26262e;
+    }
+    .slot-available {
+      background-color: #1c1c22;
+      border: 1px solid #2e2e38;
+      color: #e5e1d8;
+    }
+    .slot-selected {
+      background-color: rgba(212, 175, 55, 0.18);
+      border: 1.5px solid #d4af37;
+      color: #f3d673;
+    }
+    .slot-booked {
+      background-color: #121215;
+      border: 1px solid #222228;
+      color: #6b6b76;
+    }
+  </style>
+</head>
+<body class="min-h-screen pb-20">
+  <div class="max-w-md mx-auto px-4 pt-5">
+    <!-- 헤더 -->
+    <header class="flex items-center justify-between mb-5">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="inline-block w-2 h-2 rounded-full bg-[#d4af37]"></span>
+          <span class="text-xs tracking-widest text-[#d4af37] font-semibold uppercase">BUAKDANG</span>
+        </div>
+        <h1 class="text-xl font-bold text-white mt-0.5">부악당 합주실 예약</h1>
+      </div>
+      <div class="text-right">
+        <span id="connStatus" class="text-[11px] px-2.5 py-1 rounded-full bg-[#1c1c22] border border-[#2e2e38] text-gray-400">연결 중...</span>
+      </div>
+    </header>
+
+    <!-- 탭 메뉴 -->
+    <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl card-dark mb-5">
+      <button id="tabBook" class="py-2 rounded-lg text-sm font-semibold transition gold-gradient text-black">
+        날짜 선택 · 예약
+      </button>
+      <button id="tabList" class="py-2 rounded-lg text-sm font-semibold transition text-gray-400">
+        전체 예약 현황
+      </button>
+    </div>
+
+    <!-- [탭 1] 달력 + 시간 선택 -->
+    <section id="viewBook">
+      <!-- 달력 카드 -->
+      <div class="card-dark rounded-2xl p-4 mb-4">
+        <div class="flex items-center justify-between mb-3">
+          <button id="prevMonth" class="w-8 h-8 rounded-lg bg-[#1e1e24] text-gray-300 flex items-center justify-center active:scale-95">‹</button>
+          <h2 id="monthLabel" class="text-base font-bold text-white"></h2>
+          <button id="nextMonth" class="w-8 h-8 rounded-lg bg-[#1e1e24] text-gray-300 flex items-center justify-center active:scale-95">›</button>
+        </div>
+        <div class="grid grid-cols-7 text-center text-xs text-gray-400 mb-2">
+          <span class="text-red-400">일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="text-blue-400">토</span>
+        </div>
+        <div id="calendarGrid" class="grid grid-cols-7 gap-1 text-center"></div>
+      </div>
+
+      <!-- 선택 날짜 & 시간표 -->
+      <div class="card-dark rounded-2xl p-4 mb-4">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <h3 id="selectedDateLabel" class="text-sm font-bold text-white">날짜를 선택하세요</h3>
+            <p class="text-[11px] text-gray-400 mt-0.5">여러 시간을 탭해 한 번에 예약할 수 있습니다 (09:00~23:00)</p>
+          </div>
+        </div>
+        <div id="timeGrid" class="grid grid-cols-2 gap-2"></div>
+      </div>
+
+      <!-- 예약 입력 폼 -->
+      <div id="bookingForm" class="card-dark rounded-2xl p-4 hidden">
+        <h3 class="text-sm font-bold text-[#d4af37] mb-3">예약 정보 입력</h3>
+        <p id="selectedSummary" class="text-xs text-gray-300 bg-[#1c1c22] rounded-lg px-3 py-2 mb-3"></p>
+        <div class="space-y-2.5">
+          <div>
+            <label class="block text-xs text-gray-400 mb-1">이름 / 닉네임 *</label>
+            <input id="inputName" type="text" placeholder="예: 김서현" class="w-full rounded-xl bg-[#0e0e11] border border-[#2e2e38] px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#d4af37]" />
+          </div>
+          <div>
+            <label class="block text-xs text-gray-400 mb-1">사용 목적 *</label>
+            <input id="inputPurpose" type="text" placeholder="예: 밴드 합주 / 개인 연습" class="w-full rounded-xl bg-[#0e0e11] border border-[#2e2e38] px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#d4af37]" />
+          </div>
+          <div>
+            <label class="block text-xs text-gray-400 mb-1">취소용 비밀번호 (선택, 4자리)</label>
+            <input id="inputPin" type="text" maxlength="4" placeholder="본인 취소 확인용 (예: 1234)" class="w-full rounded-xl bg-[#0e0e11] border border-[#2e2e38] px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#d4af37]" />
+          </div>
+          <button id="submitBtn" class="w-full py-3 rounded-xl font-bold text-sm text-black gold-gradient active:scale-[0.99] transition mt-1">
+            예약 확정하기
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- [탭 2] 전체 예약 현황 -->
+    <section id="viewList" class="hidden">
+      <div class="card-dark rounded-2xl p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-sm font-bold text-white">다가오는 전체 예약</h3>
+          <span id="listCount" class="text-xs text-[#d4af37]"></span>
+        </div>
+        <div id="bookingList" class="space-y-2.5"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Firebase SDK (v10 모듈 방식) -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import {
+      getFirestore, collection, doc, runTransaction, onSnapshot, deleteDoc, query, orderBy
+    } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyAQ1CrvEpDv5nZqKcpekgEgoyS6dkgmtbE",
+      authDomain: "buakdang-booking.firebaseapp.com",
+      projectId: "buakdang-booking",
+      storageBucket: "buakdang-booking.firebasestorage.app",
+      messagingSenderId: "1061794630453",
+      appId: "1:1061794630453:web:dd90f9f1a54d6cac52da7c"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+    const bookingsRef = collection(db, "bookings");
+
+    // 상태 관리
+    const HOURS = Array.from({ length: 14 }, (_, i) => i + 9); // 09:00 ~ 22:00 (1시간 단위, 23:00 종료)
+    const today = new Date();
+    let currentYear = today.getFullYear();
+    let currentMonth = today.getMonth();
+    let selectedDate = formatDate(today);
+    let selectedHours = [];
+    let allBookings = []; // { id: "YYYY-MM-DD_HH", date, hour, name, purpose, pin, createdAt }
+
+    // DOM 참조
+    const connStatus = document.getElementById("connStatus");
+    const monthLabel = document.getElementById("monthLabel");
+    const calendarGrid = document.getElementById("calendarGrid");
+    const selectedDateLabel = document.getElementById("selectedDateLabel");
+    const timeGrid = document.getElementById("timeGrid");
+    const bookingForm = document.getElementById("bookingForm");
+    const selectedSummary = document.getElementById("selectedSummary");
+    const inputName = document.getElementById("inputName");
+    const inputPurpose = document.getElementById("inputPurpose");
+    const inputPin = document.getElementById("inputPin");
+    const submitBtn = document.getElementById("submitBtn");
+    const bookingList = document.getElementById("bookingList");
+    const listCount = document.getElementById("listCount");
+
+    const tabBook = document.getElementById("tabBook");
+    const tabList = document.getElementById("tabList");
+    const viewBook = document.getElementById("viewBook");
+    const viewList = document.getElementById("viewList");
+
+    function formatDate(d) {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      return `${y}-${m}-${day}`;
+    }
+
+    function formatHourRange(h) {
+      const s = String(h).padStart(2, "0");
+      const e = String(h + 1).padStart(2, "0");
+      return `${s}:00 ~ ${e}:00`;
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, (m) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[m]));
+    }
+
+    // 탭 전환
+    tabBook.addEventListener("click", () => {
+      viewBook.classList.remove("hidden");
+      viewList.classList.add("hidden");
+      tabBook.className = "py-2 rounded-lg text-sm font-semibold transition gold-gradient text-black";
+      tabList.className = "py-2 rounded-lg text-sm font-semibold transition text-gray-400";
+    });
+    tabList.addEventListener("click", () => {
+      viewBook.classList.add("hidden");
+      viewList.classList.remove("hidden");
+      tabList.className = "py-2 rounded-lg text-sm font-semibold transition gold-gradient text-black";
+      tabBook.className = "py-2 rounded-lg text-sm font-semibold transition text-gray-400";
+      renderList();
+    });
+
+    // 달력 이동
+    document.getElementById("prevMonth").addEventListener("click", () => {
+      currentMonth--;
+      if (currentMonth < 0) { currentMonth = 11; currentYear--; }
+      renderCalendar();
+    });
+    document.getElementById("nextMonth").addEventListener("click", () => {
+      currentMonth++;
+      if (currentMonth > 11) { currentMonth = 0; currentYear++; }
+      renderCalendar();
+    });
+
+    // 실시간 Firestore 구독
+    const q = query(bookingsRef, orderBy("date", "asc"));
+    onSnapshot(q, (snapshot) => {
+      allBookings = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+      connStatus.textContent = "● 실시간 연결됨";
+      connStatus.className = "text-[11px] px-2.5 py-1 rounded-full bg-[#15241b] border border-[#245738] text-emerald-400";
+      renderCalendar();
+      renderTimeSlots();
+      renderList();
+    }, (err) => {
+      console.error(err);
+      connStatus.textContent = "연결 오류";
+      connStatus.className = "text-[11px] px-2.5 py-1 rounded-full bg-[#2a1515] border border-[#612727] text-red-400";
+    });
+
+    function renderCalendar() {
+      monthLabel.textContent = `${currentYear}년 ${currentMonth + 1}월`;
+      calendarGrid.innerHTML = "";
+      const firstDay = new Date(currentYear, currentMonth, 1).getDay();
+      const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+      const todayStr = formatDate(today);
+
+      for (let i = 0; i < firstDay; i++) {
+        calendarGrid.appendChild(document.createElement("div"));
+      }
+
+      for (let d = 1; d <= daysInMonth; d++) {
+        const dateStr = `${currentYear}-${String(currentMonth + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+        const hasBooking = allBookings.some((b) => b.date === dateStr);
+        const isSelected = dateStr === selectedDate;
+        const isToday = dateStr === todayStr;
+
+        const btn = document.createElement("button");
+        btn.className = `relative h-10 rounded-xl text-sm flex flex-col items-center justify-center transition ${
+          isSelected
+            ? "gold-gradient text-black font-bold"
+            : isToday
+              ? "bg-[#23232b] text-[#d4af37] font-semibold"
+              : "text-gray-200 hover:bg-[#1e1e26]"
+        }`;
+        btn.innerHTML = `<span>${d}</span>${
+          hasBooking
+            ? `<span class="w-1 h-1 rounded-full mt-0.5 ${isSelected ? "bg-black" : "bg-[#d4af37]"}"></span>`
+            : `<span class="w-1 h-1 mt-0.5"></span>`
+        }`;
+        btn.addEventListener("click", () => {
+          selectedDate = dateStr;
+          selectedHours = [];
+          renderCalendar();
+          renderTimeSlots();
+        });
+        calendarGrid.appendChild(btn);
+      }
+    }
+
+    function renderTimeSlots() {
+      const [y, m, d] = selectedDate.split("-");
+      selectedDateLabel.textContent = `${y}년 ${Number(m)}월 ${Number(d)}일 시간 선택`;
+      timeGrid.innerHTML = "";
+
+      const dayMap = {};
+      allBookings.filter((b) => b.date === selectedDate).forEach((b) => {
+        dayMap[b.hour] = b;
+      });
+
+      HOURS.forEach((h) => {
+        const booked = dayMap[h];
+        const isSelected = selectedHours.includes(h);
+        const btn = document.createElement("button");
+
+        if (booked) {
+          btn.className = "slot-booked rounded-xl px-3 py-2.5 text-left cursor-not-allowed";
+          btn.disabled = true;
+          btn.innerHTML = `
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold line-through">${formatHourRange(h)}</span>
+              <span class="text-[10px] px-1.5 py-0.5 rounded bg-[#222228] text-gray-400">마감</span>
+            </div>
+            <div class="text-[11px] text-gray-400 mt-1 truncate">${escapeHtml(booked.name)} · ${escapeHtml(booked.purpose)}</div>
+          `;
+        } else {
+          btn.className = `${isSelected ? "slot-selected" : "slot-available"} rounded-xl px-3 py-2.5 text-left transition active:scale-[0.98]`;
+          btn.innerHTML = `
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold">${formatHourRange(h)}</span>
+              <span class="text-[10px] ${isSelected ? "text-[#f3d673]" : "text-emerald-400"}">${isSelected ? "선택됨" : "가능"}</span>
+            </div>
+            <div class="text-[11px] opacity-60 mt-1">${isSelected ? "다시 탭해 해제" : "예약 가능"}</div>
+          `;
+          btn.addEventListener("click", () => {
+            if (selectedHours.includes(h)) {
+              selectedHours = selectedHours.filter((x) => x !== h);
+            } else {
+              selectedHours.push(h);
+              selectedHours.sort((a, b) => a - b);
+            }
+            renderTimeSlots();
+          });
+        }
+        timeGrid.appendChild(btn);
+      });
+
+      if (selectedHours.length > 0) {
+        bookingForm.classList.remove("hidden");
+        const labels = selectedHours.map((h) => `${String(h).padStart(2, "0")}:00`).join(", ");
+        selectedSummary.textContent = `${selectedDate} · ${labels} (총 ${selectedHours.length}시간)`;
+      } else {
+        bookingForm.classList.add("hidden");
+      }
+    }
+
+    // 예약 저장 (중복 방지 트랜잭션)
+    submitBtn.addEventListener("click", async () => {
+      const name = inputName.value.trim();
+      const purpose = inputPurpose.value.trim();
+      const pin = inputPin.value.trim();
+
+      if (!name || !purpose) {
+        alert("이름(닉네임)과 사용 목적을 입력해 주세요.");
+        return;
+      }
+      if (selectedHours.length === 0) {
+        alert("예약할 시간을 선택해 주세요.");
+        return;
+      }
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = "예약 처리 중...";
+
+      try {
+        await runTransaction(db, async (transaction) => {
+          const refs = selectedHours.map((h) => doc(db, "bookings", `${selectedDate}_${String(h).padStart(2, "0")}`));
+          const snaps = await Promise.all(refs.map((r) => transaction.get(r)));
+          const conflict = snaps.findIndex((s) => s.exists());
+          if (conflict !== -1) {
+            throw new Error(`이미 예약된 시간이 포함되어 있습니다 (${selectedHours[conflict]}:00).`);
+          }
+          selectedHours.forEach((h, i) => {
+            transaction.set(refs[i], {
+              date: selectedDate,
+              hour: h,
+              name,
+              purpose,
+              pin,
+              createdAt: Date.now()
+            });
+          });
+        });
+
+        alert("예약이 완료되었습니다!");
+        selectedHours = [];
+        inputPurpose.value = "";
+        inputPin.value = "";
+        renderTimeSlots();
+      } catch (e) {
+        alert(e.message || "예약 중 오류가 발생했습니다. 다시 시도해 주세요.");
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "예약 확정하기";
+      }
+    });
+
+    // 전체 예약 현황 렌더링
+    function renderList() {
+      const todayStr = formatDate(today);
+      const upcoming = allBookings
+        .filter((b) => b.date >= todayStr)
+        .sort((a, b) => (a.date + a.hour).localeCompare(b.date + b.hour));
+
+      listCount.textContent = `총 ${upcoming.length}건`;
+      bookingList.innerHTML = "";
+
+      if (upcoming.length === 0) {
+        bookingList.innerHTML = `<p class="text-center text-xs text-gray-500 py-8">다가오는 예약이 없습니다.</p>`;
+        return;
+      }
+
+      upcoming.forEach((b) => {
+        const card = document.createElement("div");
+        card.className = "rounded-xl bg-[#1c1c22] border border-[#2e2e38] p-3 flex items-center justify-between gap-2";
+        card.innerHTML = `
+          <div class="min-w-0">
+            <div class="text-xs font-bold text-[#d4af37]">${b.date} · ${formatHourRange(b.hour)}</div>
+            <div class="text-sm text-white font-medium mt-0.5 truncate">${escapeHtml(b.name)} <span class="text-gray-400 font-normal">· ${escapeHtml(b.purpose)}</span></div>
+          </div>
+          <button class="shrink-0 text-[11px] px-2.5 py-1.5 rounded-lg bg-[#2a1a1a] text-red-400 border border-[#4a2626] active:scale-95">취소</button>
+        `;
+        card.querySelector("button").addEventListener("click", async () => {
+          if (b.pin) {
+            const input = prompt("취소 비밀번호(4자리)를 입력해 주세요:");
+            if (input === null) return;
+            if (input !== b.pin) {
+              alert("비밀번호가 일치하지 않습니다.");
+              return;
+            }
+          } else {
+            if (!confirm(`${b.date} ${formatHourRange(b.hour)} 예약을 취소하시겠습니까?`)) return;
+          }
+          await deleteDoc(doc(db, "bookings", b.id));
+        });
+        bookingList.appendChild(card);
+      });
+    }
+  </script>
+</body>
+</html>
